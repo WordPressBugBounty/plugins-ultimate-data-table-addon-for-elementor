@@ -122,3 +122,10 @@
         }
     }
 }
+
+.ultimate-data-table table tbody {
+    tr.udt-row-heading th,
+    tr.udt-row-header th {
+        font-weight: 700;
+    }
+}

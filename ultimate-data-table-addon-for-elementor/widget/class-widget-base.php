@@ -38,6 +38,7 @@ abstract class Ultimate_Data_Table_Widget_Base extends \Elementor\Widget_Base {
         $this->register_global_style_section();
         $this->register_header_style_section();
         $this->register_body_style_section();
+        $this->register_section_heading_style_section();
         $this->register_extra_style_sections();
         $this->register_row_column_style_section();
         $this->register_search_style_section();
@@ -95,6 +96,37 @@ abstract class Ultimate_Data_Table_Widget_Base extends \Elementor\Widget_Base {
         echo esc_html( $item['text'] );
     }
 
+    protected static function get_row_type( $item, $allowed = [ 'heading', 'header' ] ) {
+        if ( empty( $item['row'] ) || 'yes' !== $item['row'] || empty( $item['row_type'] ) ) {
+            return '';
+        }
+
+        return in_array( $item['row_type'], $allowed, true ) ? $item['row_type'] : '';
+    }
+
+    protected function add_row_type_control( $repeater, $is_body ) {
+        $options = [
+            '' => esc_html__( 'Normal', 'ultimate-data-table-addon-for-elementor' ),
+            'heading' => esc_html__( 'Section Heading', 'ultimate-data-table-addon-for-elementor' ),
+        ];
+
+        if ( $is_body ) {
+            $options['header'] = esc_html__( 'Header Row', 'ultimate-data-table-addon-for-elementor' );
+        }
+
+        $repeater->add_control(
+            'row_type', [
+                'label' => esc_html__( 'Row Type', 'ultimate-data-table-addon-for-elementor' ),
+                'type' => Controls_Manager::SELECT,
+                'default' => '',
+                'options' => $options,
+                'condition' => [
+                    'row' => 'yes',
+                ],
+            ]
+        );
+    }
+
     /**
      * Groups header cells into rows on the "New Row" switcher, keeping each cell's repeater index.
      */
@@ -125,8 +157,16 @@ abstract class Ultimate_Data_Table_Widget_Base extends \Elementor\Widget_Base {
             return 0;
         }
 
+        $columns_row = $header_rows[0];
+        foreach ( $header_rows as $row ) {
+            if ( 'heading' !== self::get_row_type( reset( $row ), [ 'heading' ] ) ) {
+                $columns_row = $row;
+                break;
+            }
+        }
+
         $count = 0;
-        foreach ( $header_rows[0] as $item ) {
+        foreach ( $columns_row as $item ) {
             $count += ( ! empty( $item['colspan'] ) && 'yes' === $item['colspan'] ) ? max( 1, intval( $item['colspannumber'] ) ) : 1;
         }
 
@@ -138,9 +178,12 @@ abstract class Ultimate_Data_Table_Widget_Base extends \Elementor\Widget_Base {
         $header_rows = $this->get_header_rows( isset( $settings['table_header'] ) ? $settings['table_header'] : [] );
 
         $header_row_count = count( $header_rows );
+        $column_count     = $this->get_header_column_count( $header_rows );
 
         foreach ( $header_rows as $row_index => $row ) {
-            echo '<tr>';
+            $is_heading = 'heading' === self::get_row_type( reset( $row ), [ 'heading' ] );
+
+            echo $is_heading ? '<tr class="udt-row-heading">' : '<tr>';
 
             foreach ( $row as $index => $headeritem ) {
                 $repeater_setting_key = $this->get_repeater_setting_key( 'text', 'table_header', $index );
@@ -148,6 +191,8 @@ abstract class Ultimate_Data_Table_Widget_Base extends \Elementor\Widget_Base {
 
                 if ( ! empty( $headeritem['colspan'] ) && 'yes' === $headeritem['colspan'] && ! empty( $headeritem['colspannumber'] ) ) {
                     $this->add_render_attribute( $repeater_setting_key, 'colspan', intval( $headeritem['colspannumber'] ) );
+                } elseif ( $is_heading && 1 === count( $row ) && $column_count > 1 ) {
+                    $this->add_render_attribute( $repeater_setting_key, 'colspan', $column_count );
                 }
 
                 // A rowspan reaching past the last header row crashes DataTables, so cap it.
@@ -194,13 +239,26 @@ abstract class Ultimate_Data_Table_Widget_Base extends \Elementor\Widget_Base {
             header_rows.push( header_current );
         }
 
+        var udt_row_type = function( item, allowed ) {
+            return ( item && 'yes' === item.row && item.row_type && -1 !== allowed.indexOf( item.row_type ) ) ? item.row_type : '';
+        };
+
+        var header_columns_row = header_rows[0] || [];
+        for ( var h = 0; h < header_rows.length; h++ ) {
+            if ( 'heading' !== udt_row_type( header_rows[ h ][0].item, [ 'heading' ] ) ) {
+                header_columns_row = header_rows[ h ];
+                break;
+            }
+        }
+
         var header_count = 0;
-        _.each( header_rows[0] || [], function( cell ) {
+        _.each( header_columns_row, function( cell ) {
             header_count += ( 'yes' === cell.item.colspan ) ? Math.max( 1, parseInt( cell.item.colspannumber, 10 ) || 1 ) : 1;
         } );
 
-        _.each( header_rows, function( row, row_index ) { #>
-            <tr>
+        _.each( header_rows, function( row, row_index ) {
+            var header_is_heading = 'heading' === udt_row_type( row[0].item, [ 'heading' ] ); #>
+            <tr{{{ header_is_heading ? ' class="udt-row-heading"' : '' }}}>
             <# _.each( row, function( cell ) {
                 var headeritem = cell.item;
                 var headerKey = view.getRepeaterSettingKey( 'text', 'table_header', cell.index );
@@ -208,6 +266,8 @@ abstract class Ultimate_Data_Table_Widget_Base extends \Elementor\Widget_Base {
 
                 if ( 'yes' === headeritem.colspan && headeritem.colspannumber ) {
                     view.addRenderAttribute( headerKey, 'colspan', parseInt( headeritem.colspannumber, 10 ) );
+                } else if ( header_is_heading && 1 === row.length && header_count > 1 ) {
+                    view.addRenderAttribute( headerKey, 'colspan', header_count );
                 }
 
                 // A rowspan reaching past the last header row crashes DataTables, so cap it.
@@ -276,7 +336,7 @@ abstract class Ultimate_Data_Table_Widget_Base extends \Elementor\Widget_Base {
             'html_import_notice',
             [
                 'type' => Controls_Manager::RAW_HTML,
-                'raw' => esc_html__('Every <thead> row becomes a header row (without a <thead>, the first row is used). Colspan, rowspan, alignment, colors and link buttons are kept. Importing replaces the current Table Header and Table Body content.', 'ultimate-data-table-addon-for-elementor'),
+                'raw' => esc_html__('Header from <thead>, or the first row. Replaces the current table.', 'ultimate-data-table-addon-for-elementor'),
                 'content_classes' => 'elementor-descriptor',
             ]
         );
@@ -301,7 +361,7 @@ abstract class Ultimate_Data_Table_Widget_Base extends \Elementor\Widget_Base {
             'html_export_notice',
             [
                 'type' => Controls_Manager::RAW_HTML,
-                'raw' => esc_html__('Export the current Table Header and Table Body content as an HTML table.', 'ultimate-data-table-addon-for-elementor'),
+                'raw' => esc_html__('Download the table as HTML.', 'ultimate-data-table-addon-for-elementor'),
                 'content_classes' => 'elementor-descriptor',
             ]
         );
@@ -359,9 +419,10 @@ abstract class Ultimate_Data_Table_Widget_Base extends \Elementor\Widget_Base {
                             'type' => Controls_Manager::SWITCHER,
                             'label_off' => esc_html__( 'No', 'ultimate-data-table-addon-for-elementor' ),
                             'label_on' => esc_html__( 'Yes', 'ultimate-data-table-addon-for-elementor' ),
-                            'description' => esc_html__( 'Start a new header row with this cell. Use rowSpan on the cells above to build a two-line header.', 'ultimate-data-table-addon-for-elementor' ),
+                            'description' => esc_html__( 'Start a new header row with this cell.', 'ultimate-data-table-addon-for-elementor' ),
                         ]
                     );
+                    $this->add_row_type_control( $repeaterHeader, false );
                     $repeaterHeader->add_control(
                         'text', [
                             'label' => esc_html__( 'Text', 'ultimate-data-table-addon-for-elementor' ),
@@ -560,6 +621,7 @@ abstract class Ultimate_Data_Table_Widget_Base extends \Elementor\Widget_Base {
                             'label_on' => esc_html__( 'Yes', 'ultimate-data-table-addon-for-elementor' ),
                         ]
                     );
+                    $this->add_row_type_control( $repeaterBody, true );
                     $repeaterBody->add_control(
                         'text', [
                             'label' => esc_html__( 'Text', 'ultimate-data-table-addon-for-elementor' ),
@@ -1017,7 +1079,7 @@ abstract class Ultimate_Data_Table_Widget_Base extends \Elementor\Widget_Base {
                         ],
                     ],
                     'selectors' => [
-                        '{{WRAPPER}} .ultimate-data-table table .ultimate-data-table-header th' => 'text-align: {{VALUE}};',
+                        '{{WRAPPER}} .ultimate-data-table table .ultimate-data-table-header th, {{WRAPPER}} .ultimate-data-table table tr.udt-row-header th' => 'text-align: {{VALUE}};',
                     ],
                 ]
             );
@@ -1027,7 +1089,7 @@ abstract class Ultimate_Data_Table_Widget_Base extends \Elementor\Widget_Base {
                     'label' => esc_html__( 'Text Color', 'ultimate-data-table-addon-for-elementor' ),
                     'type' => Controls_Manager::COLOR,
                     'selectors' => [
-                        '{{WRAPPER}} .ultimate-data-table table .ultimate-data-table-header th' => 'color: {{VALUE}};',
+                        '{{WRAPPER}} .ultimate-data-table table .ultimate-data-table-header th, {{WRAPPER}} .ultimate-data-table table tr.udt-row-header th' => 'color: {{VALUE}};',
                     ]
                 ]
             );
@@ -1035,7 +1097,7 @@ abstract class Ultimate_Data_Table_Widget_Base extends \Elementor\Widget_Base {
                 Group_Control_Typography::get_type(),
                 [
                     'name' => 'header_typography',
-                    'selector' => '{{WRAPPER}} .ultimate-data-table table .ultimate-data-table-header th',
+                    'selector' => '{{WRAPPER}} .ultimate-data-table table .ultimate-data-table-header th, {{WRAPPER}} .ultimate-data-table table tr.udt-row-header th',
                 ]
             );
             $this->add_control(
@@ -1044,7 +1106,7 @@ abstract class Ultimate_Data_Table_Widget_Base extends \Elementor\Widget_Base {
                     'label' => esc_html__( 'Background Color', 'ultimate-data-table-addon-for-elementor' ),
                     'type' => Controls_Manager::COLOR,
                     'selectors' => [
-                        '{{WRAPPER}} .ultimate-data-table table .ultimate-data-table-header th' => 'background-color: {{VALUE}};',
+                        '{{WRAPPER}} .ultimate-data-table table .ultimate-data-table-header th, {{WRAPPER}} .ultimate-data-table table tr.udt-row-header th' => 'background-color: {{VALUE}};',
                     ]
                 ]
             );
@@ -1062,7 +1124,7 @@ abstract class Ultimate_Data_Table_Widget_Base extends \Elementor\Widget_Base {
                         'dashed' => esc_html__( 'Dashed', 'ultimate-data-table-addon-for-elementor' ),
                     ],
                     'selectors' => [
-                        '{{WRAPPER}} .ultimate-data-table table .ultimate-data-table-header' => '--borderStyle: {{VALUE}};',
+                        '{{WRAPPER}} .ultimate-data-table table .ultimate-data-table-header, {{WRAPPER}} .ultimate-data-table table tr.udt-row-header' => '--borderStyle: {{VALUE}};',
                     ],
                 ]
             );
@@ -1083,7 +1145,7 @@ abstract class Ultimate_Data_Table_Widget_Base extends \Elementor\Widget_Base {
                         ],
                     ],
                     'selectors' => [
-                        '{{WRAPPER}} .ultimate-data-table table .ultimate-data-table-header' => '--borderWidth: {{SIZE}}{{UNIT}};',
+                        '{{WRAPPER}} .ultimate-data-table table .ultimate-data-table-header, {{WRAPPER}} .ultimate-data-table table tr.udt-row-header' => '--borderWidth: {{SIZE}}{{UNIT}};',
                     ],
                     'condition' => [
                         'header_border_style!' => ['none', ''],
@@ -1096,7 +1158,7 @@ abstract class Ultimate_Data_Table_Widget_Base extends \Elementor\Widget_Base {
                     'label' => esc_html__( 'Border Color', 'ultimate-data-table-addon-for-elementor' ),
                     'type' => Controls_Manager::COLOR,
                     'selectors' => [
-                        '{{WRAPPER}} .ultimate-data-table table .ultimate-data-table-header' => '--borderColor: {{VALUE}}',
+                        '{{WRAPPER}} .ultimate-data-table table .ultimate-data-table-header, {{WRAPPER}} .ultimate-data-table table tr.udt-row-header' => '--borderColor: {{VALUE}}',
                     ],
                     'condition' => [
                         'header_border_style!' => ['none', ''],
@@ -1110,7 +1172,7 @@ abstract class Ultimate_Data_Table_Widget_Base extends \Elementor\Widget_Base {
                     'type' => Controls_Manager::DIMENSIONS,
                     'size_units' => [ 'px', '%', 'em', 'custom' ],
                     'selectors' => [
-                        '{{WRAPPER}} .ultimate-data-table table .ultimate-data-table-header th' => 'padding: {{TOP}}{{UNIT}} {{RIGHT}}{{UNIT}} {{BOTTOM}}{{UNIT}} {{LEFT}}{{UNIT}};',
+                        '{{WRAPPER}} .ultimate-data-table table .ultimate-data-table-header th, {{WRAPPER}} .ultimate-data-table table tr.udt-row-header th' => 'padding: {{TOP}}{{UNIT}} {{RIGHT}}{{UNIT}} {{BOTTOM}}{{UNIT}} {{LEFT}}{{UNIT}};',
                     ],
                 ]
             );
@@ -1273,6 +1335,81 @@ abstract class Ultimate_Data_Table_Widget_Base extends \Elementor\Widget_Base {
             );
         $this->end_controls_section();
         // Body Style End
+    }
+
+    protected function register_section_heading_style_section() {
+        $selector = '{{WRAPPER}} .ultimate-data-table table tr.udt-row-heading th';
+
+        $this->start_controls_section(
+            'section_heading_style',
+            [
+                'label' => esc_html__( 'Section Heading', 'ultimate-data-table-addon-for-elementor' ),
+                'tab' => Controls_Manager::TAB_STYLE,
+            ]
+        );
+            $this->add_responsive_control(
+                'section_heading_align',
+                [
+                    'label' => esc_html__( 'Alignment', 'ultimate-data-table-addon-for-elementor' ),
+                    'type' => Controls_Manager::CHOOSE,
+                    'options' => [
+                        'left' => [
+                            'title' => esc_html__( 'Left', 'ultimate-data-table-addon-for-elementor' ),
+                            'icon' => 'eicon-text-align-left',
+                        ],
+                        'center' => [
+                            'title' => esc_html__( 'Center', 'ultimate-data-table-addon-for-elementor' ),
+                            'icon' => 'eicon-text-align-center',
+                        ],
+                        'right' => [
+                            'title' => esc_html__( 'Right', 'ultimate-data-table-addon-for-elementor' ),
+                            'icon' => 'eicon-text-align-right',
+                        ],
+                    ],
+                    'selectors' => [
+                        $selector => 'text-align: {{VALUE}};',
+                    ],
+                ]
+            );
+            $this->add_control(
+                'section_heading_text_color',
+                [
+                    'label' => esc_html__( 'Text Color', 'ultimate-data-table-addon-for-elementor' ),
+                    'type' => Controls_Manager::COLOR,
+                    'selectors' => [
+                        $selector => 'color: {{VALUE}};',
+                    ],
+                ]
+            );
+            $this->add_group_control(
+                Group_Control_Typography::get_type(),
+                [
+                    'name' => 'section_heading_typography',
+                    'selector' => $selector,
+                ]
+            );
+            $this->add_control(
+                'section_heading_bg_color',
+                [
+                    'label' => esc_html__( 'Background Color', 'ultimate-data-table-addon-for-elementor' ),
+                    'type' => Controls_Manager::COLOR,
+                    'selectors' => [
+                        $selector => 'background-color: {{VALUE}};',
+                    ],
+                ]
+            );
+            $this->add_responsive_control(
+                'section_heading_padding',
+                [
+                    'label' => esc_html__( 'Cell Padding', 'ultimate-data-table-addon-for-elementor' ),
+                    'type' => Controls_Manager::DIMENSIONS,
+                    'size_units' => [ 'px', '%', 'em', 'custom' ],
+                    'selectors' => [
+                        $selector => 'padding: {{TOP}}{{UNIT}} {{RIGHT}}{{UNIT}} {{BOTTOM}}{{UNIT}} {{LEFT}}{{UNIT}};',
+                    ],
+                ]
+            );
+        $this->end_controls_section();
     }
 
     protected function register_row_column_style_section() {
@@ -2453,12 +2590,24 @@ abstract class Ultimate_Data_Table_Widget_Base extends \Elementor\Widget_Base {
      */
     protected function add_table_wrapper_render_attributes( $settings ) {}
 
+    /**
+     * Extension point: Pro adds the user's custom attributes to the table body here.
+     */
+    protected function add_table_body_render_attributes( $settings ) {}
+
+    protected function get_body_row_open_tag( $row_type ) {
+        return '' === $row_type ? '<tr>' : '<tr class="udt-row-' . $row_type . '">';
+    }
+
     protected function render() {
         $settings = $this->get_settings_for_display();
         $unique   = 'uni-' . $this->get_id();
 
         $this->add_render_attribute( 'table_wrapper', 'class', 'ultimate-data-table' );
         $this->add_table_wrapper_render_attributes( $settings );
+
+        $this->add_render_attribute( 'table_body_wrapper', 'class', 'ultimate-data-table-body' );
+        $this->add_table_body_render_attributes( $settings );
         ?>
 
         <div <?php $this->print_render_attribute_string( 'table_wrapper' ); ?>>
@@ -2467,7 +2616,7 @@ abstract class Ultimate_Data_Table_Widget_Base extends \Elementor\Widget_Base {
                     <?php $header_count = $this->render_header(); ?>
                 </thead>
 
-                <tbody class="ultimate-data-table-body">
+                <tbody <?php $this->print_render_attribute_string( 'table_body_wrapper' ); ?>>
                     <?php
                     $cell_count = 0;
 
@@ -2476,9 +2625,22 @@ abstract class Ultimate_Data_Table_Widget_Base extends \Elementor\Widget_Base {
                     $next_column   = 1;
                     $row_spans     = []; // column => rows it stays covered below this one
                     $covered       = []; // columns covered in the current row
-                    echo '<tr>';
 
-                    foreach ($settings['table_body'] as $index => $item) {
+                    $body_items = isset( $settings['table_body'] ) ? (array) $settings['table_body'] : [];
+                    $row_info   = [];
+                    $row_start  = null;
+                    foreach ( $body_items as $index => $item ) {
+                        if ( null === $row_start || ( isset( $item['row'] ) && 'yes' === $item['row'] ) ) {
+                            $row_start              = $index;
+                            $row_info[ $row_start ] = [ 'type' => self::get_row_type( $item ), 'cells' => 0 ];
+                        }
+                        $row_info[ $row_start ]['cells']++;
+                    }
+
+                    $row = $row_info ? reset( $row_info ) : [ 'type' => '', 'cells' => 0 ];
+                    echo $this->get_body_row_open_tag( $row['type'] );
+
+                    foreach ($body_items as $index => $item) {
 
                         $table_body_key = $this->get_body_cell_td_render_key( $index );
                         $this->add_inline_editing_attributes( $this->get_body_cell_editing_key( $index ) );
@@ -2490,7 +2652,8 @@ abstract class Ultimate_Data_Table_Widget_Base extends \Elementor\Widget_Base {
                                 echo '<td style="display:none;"></td>';
                             }
 
-                            echo '</tr><tr>';
+                            $row = $row_info[ $index ];
+                            echo '</tr>' . $this->get_body_row_open_tag( $row['type'] );
                             $cell_count = 0;
 
                             $next_column = 1;
@@ -2505,6 +2668,8 @@ abstract class Ultimate_Data_Table_Widget_Base extends \Elementor\Widget_Base {
 
                         $cell_attr = [];
 
+                        $spans_table = false;
+
                         if (
                             isset($item['colspan']) &&
                             $item['colspan'] === 'yes' &&
@@ -2517,6 +2682,9 @@ abstract class Ultimate_Data_Table_Widget_Base extends \Elementor\Widget_Base {
                                 'colspan',
                                 intval($item['colspannumber'])
                             );
+                        } elseif ( 'heading' === $row['type'] && 1 === $row['cells'] && $header_count > 1 ) {
+                            $spans_table = true;
+                            $this->add_render_attribute( $table_body_key, 'colspan', $header_count );
                         }
 
                         if (
@@ -2541,6 +2709,10 @@ abstract class Ultimate_Data_Table_Widget_Base extends \Elementor\Widget_Base {
                         $colspan = ( isset( $item['colspan'] ) && 'yes' === $item['colspan'] ) ? max( 1, intval( $item['colspannumber'] ?? 1 ) ) : 1;
                         $rowspan = ( isset( $item['rowspan'] ) && 'yes' === $item['rowspan'] ) ? max( 1, intval( $item['rowspannumber'] ?? 1 ) ) : 1;
 
+                        if ( $spans_table ) {
+                            $colspan = $header_count;
+                        }
+
                         for ( $c = $column; $c < $column + $colspan; $c++ ) {
                             if ( $rowspan > 1 ) {
                                 $row_spans[ $c ] = $rowspan - 1;
@@ -2549,10 +2721,14 @@ abstract class Ultimate_Data_Table_Widget_Base extends \Elementor\Widget_Base {
 
                         $next_column += $colspan;
 
-                        $this->add_body_cell_render_attributes( $table_body_key, $item, $index, $column );
+                        if ( '' === $row['type'] ) {
+                            $this->add_body_cell_render_attributes( $table_body_key, $item, $index, $column );
+                        }
+
+                        $cell_tag = '' === $row['type'] ? 'td' : 'th';
 
 						$this->add_render_attribute( $table_body_key, 'class', 'elementor-repeater-item-' . $item['_id']); ?>
-						<td <?php $this->print_render_attribute_string($table_body_key); ?>><?php $this->render_body_cell_content( $item, $index ); ?></td><?php
+						<<?php echo $cell_tag; ?> <?php $this->print_render_attribute_string($table_body_key); ?>><?php $this->render_body_cell_content( $item, $index ); ?></<?php echo $cell_tag; ?>><?php
 
                         $cell_count++;
                     }
@@ -2583,8 +2759,20 @@ abstract class Ultimate_Data_Table_Widget_Base extends \Elementor\Widget_Base {
                 <tbody class="ultimate-data-table-body">
                     <#
                     var cell_count = 0;
+
+                    var row_info = {};
+                    var row_start = null;
+                    _.each( settings.table_body, function( item, index ) {
+                        if ( null === row_start || 'yes' === item.row ) {
+                            row_start = index;
+                            row_info[ row_start ] = { type: udt_row_type( item, [ 'heading', 'header' ] ), cells: 0 };
+                        }
+                        row_info[ row_start ].cells++;
+                    } );
+
+                    var body_row = row_info[0] || { type: '', cells: 0 };
                     #>
-                    <tr>
+                    <tr{{{ body_row.type ? ' class="udt-row-' + body_row.type + '"' : '' }}}>
                         <#
                         _.each( settings.table_body, function( item, index ) {
                             var bodyKey = view.getRepeaterSettingKey( 'text', 'table_body', index );
@@ -2595,12 +2783,15 @@ abstract class Ultimate_Data_Table_Widget_Base extends \Elementor\Widget_Base {
                                 for ( var i = 0; i < missing_cells; i++ ) { #>
                                     <td style="display:none;"></td>
                                 <# }
-                                #></tr><tr><#
+                                body_row = row_info[ index ];
+                                #></tr><tr{{{ body_row.type ? ' class="udt-row-' + body_row.type + '"' : '' }}}><#
                                 cell_count = 0;
                             }
 
                             if ( 'yes' === item.colspan && item.colspannumber ) {
                                 view.addRenderAttribute( bodyKey, 'colspan', parseInt( item.colspannumber, 10 ) );
+                            } else if ( 'heading' === body_row.type && 1 === body_row.cells && header_count > 1 ) {
+                                view.addRenderAttribute( bodyKey, 'colspan', header_count );
                             }
 
                             if ( 'yes' === item.rowspan && item.rowspannumber ) {
@@ -2609,7 +2800,8 @@ abstract class Ultimate_Data_Table_Widget_Base extends \Elementor\Widget_Base {
 
                             view.addRenderAttribute( bodyKey, 'class', 'elementor-repeater-item-' + item._id );
                         #>
-                            <td {{{ view.getRenderAttributeString( bodyKey ) }}}>{{{ item.text }}}</td>
+                            <# var cell_tag = body_row.type ? 'th' : 'td'; #>
+                            <{{ cell_tag }} {{{ view.getRenderAttributeString( bodyKey ) }}}>{{{ item.text }}}</{{ cell_tag }}>
                         <#
                             cell_count++;
                         } );

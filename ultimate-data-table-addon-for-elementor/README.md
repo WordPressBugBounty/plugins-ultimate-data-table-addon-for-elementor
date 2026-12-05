@@ -8,7 +8,7 @@
 **Requires at least:** 6.3
 **Tested up to:** 7.1.2
 **Requires PHP:** 7.4
-**Stable tag:** 1.1.0
+**Stable tag:** 1.1.1
 **License:** GPLv2 or later
 **License URI:** http://www.gnu.org/licenses/gpl-2.0.html
 
@@ -194,6 +194,13 @@ Support is available through the plugin’s support forum on WordPress.org.
 5. Pre-made template library inside the Elementor editor.
 
 ## Changelog ##
+
+= 1.1.1 =
+
+* Added: Section Heading and Header Row types for table rows, with a Section Heading style.
+* Improved: Search keeps each section's heading and header row with its matching rows.
+* Improved: HTML import and export keep Section Headings and Header Rows.
+* Improved: Shorter control descriptions.
 
 = 1.1.0 =
 

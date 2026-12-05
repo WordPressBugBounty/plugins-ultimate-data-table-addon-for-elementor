@@ -117,3 +117,8 @@
      white-space: pre;
   }
 }
+
+.ultimate-data-table table tbody tr.udt-row-heading th,
+.ultimate-data-table table tbody tr.udt-row-header th {
+  font-weight: 700;
+}
